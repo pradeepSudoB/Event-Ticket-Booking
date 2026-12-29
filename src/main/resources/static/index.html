@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Event Ticket Booking</title>
+<style>
+body{font-family:sans-serif;max-width:520px;margin:2rem auto;padding:0 1rem}
+input,select,button{padding:.4rem;margin:.2rem 0}
+#seats{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin:1rem 0}
+#seats button{background:#d7f5d7;border:1px solid #888;cursor:pointer}
+#seats button.selected{background:#ffd966}
+#seats button:disabled{background:#ccc;cursor:not-allowed}
+</style>
+</head>
+<body>
+<h1>Event Ticket Booking</h1>
+<select id="event" onchange="loadSeats()"></select>
+<div id="seats"></div>
+<input id="name" placeholder="Name"> <input id="email" placeholder="Email">
+<button onclick="book()">Book selected seats</button>
+<h3>Cancel booking</h3>
+<input id="bookingId" placeholder="Booking ID"> <button onclick="cancelBooking()">Cancel (uses email above)</button>
+<p id="msg"></p>
+<script>
+const el = id => document.getElementById(id);
+const selected = new Set();
+
+async function api(path, options) {
+  const res = await fetch('/api' + path, options);
+  const data = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+async function loadEvents() {
+  for (const e of await api('/events'))
+    el('event').add(new Option(`${e.name} - ${e.venue} (${e.eventDate})`, e.id));
+  loadSeats();
+}
+
+async function loadSeats() {
+  selected.clear();
+  const seats = await api(`/events/${el('event').value}/seats`);
+  el('seats').replaceChildren(...seats.map(s => {
+    const b = document.createElement('button');
+    b.textContent = s.seatNumber;
+    b.disabled = s.booked;
+    b.onclick = () => b.classList.toggle('selected') ? selected.add(s.id) : selected.delete(s.id);
+    return b;
+  }));
+}
+
+async function book() {
+  try {
+    const r = await api(`/events/${el('event').value}/bookings`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name: el('name').value, email: el('email').value, seatIds: [...selected]})
+    });
+    el('msg').textContent = `Booked! Booking ID: ${r.bookingId}, seats: ${r.seats.join(', ')}`;
+  } catch (e) { el('msg').textContent = e.message; }
+  loadSeats();
+}
+
+async function cancelBooking() {
+  try {
+    await api(`/bookings/${el('bookingId').value}?email=${encodeURIComponent(el('email').value)}`, {method: 'DELETE'});
+    el('msg').textContent = 'Booking cancelled';
+  } catch (e) { el('msg').textContent = e.message; }
+  loadSeats();
+}
+
+loadEvents();
+</script>
+</body>
+</html>
